@@ -3,7 +3,7 @@
 {% block content %}
 <section class="wrap">
     <h1>Settings</h1>
-    <p class="lede">Secrets stay in environment variables. This page only shows whether each integration is configured.</p>
+    <p class="lede">App secrets stay in environment variables. Bot OAuth tokens can be saved in the database after a one-time @AskXRatio login. This page never shows raw tokens.</p>
     <div class="stat-grid">
         <article class="stat"><span>X read</span><strong>{{ 'Ready' if config_status.x_read else 'Missing' }}</strong></article>
         <article class="stat"><span>X write</span><strong>{{ 'Ready' if config_status.x_write else 'Missing' }}</strong></article>
@@ -13,6 +13,17 @@
         <article class="stat"><span>Cache TTL</span><strong>{{ config_status.cache_ttl }}s</strong></article>
         <article class="stat"><span>Daily scan cap</span><strong>{{ config_status.daily_scan_cap }}</strong></article>
         <article class="stat"><span>Database</span><strong>{{ config_status.database }}</strong></article>
+        <article class="stat"><span>Bot OAuth</span><strong>{{ 'Connected' if config_status.bot_oauth_connected else 'Not connected' }}</strong></article>
+    </div>
+    <div class="panel">
+        <h2>@{{ config_status.bot_username }} worker credentials</h2>
+        {% if config_status.bot_oauth_connected %}
+        <p class="banner">@{{ config_status.bot_oauth_username or config_status.bot_username }} is connected. The worker reads the saved OAuth 1.0a tokens from the database on each poll.</p>
+        {% else %}
+        <p>Authorize the bot account once so the worker can post as @{{ config_status.bot_username }} without copying access tokens into environment variables.</p>
+        {% endif %}
+        <p><a class="btn primary" href="/auth/twitter">Connect @{{ config_status.bot_username }}</a></p>
+        <p class="muted">Sign in as @{{ config_status.bot_username }}. Other X logins stay session-only and never overwrite the bot tokens.</p>
     </div>
     <div class="panel">
         <h2>Model</h2>

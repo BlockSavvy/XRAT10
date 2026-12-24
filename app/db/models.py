@@ -153,3 +153,16 @@ class DailyUsage(Base):
     x_reads: Mapped[int] = mapped_column(Integer, default=0)
     replies_posted: Mapped[int] = mapped_column(Integer, default=0)
     cache_hits: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class BotCredential(Base):
+    """OAuth 1.0a user-context tokens for the configured @AskXRatio bot account."""
+
+    __tablename__ = "bot_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    screen_name: Mapped[str] = mapped_column(String(64), default="")
+    access_token: Mapped[str] = mapped_column(Text, default="")
+    access_token_secret: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

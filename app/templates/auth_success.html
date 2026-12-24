@@ -4,6 +4,9 @@
 <section class="wrap narrow">
     <div class="panel">
         <h1>You’re in{% if current_user %}, @{{ current_user.username }}{% endif %}.</h1>
+        {% if bot_credentials_saved %}
+        <p class="banner">@{{ bot_username }} bot credentials saved! The worker will pick them up automatically on its next poll.</p>
+        {% endif %}
         <a class="btn primary" href="/dashboard">Go to dashboard</a>
     </div>
 </section>
