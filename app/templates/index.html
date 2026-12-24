@@ -1,94 +1,65 @@
 {% extends "base.html" %}
-
-{% block title %}Home - X Thread Analyzer{% endblock %}
-
+{% block title %}AskXRatio — True Opinion Ratio{% endblock %}
 {% block content %}
-<!-- Hero Section -->
-<div class="hero-section">
-    <div class="container text-center">
-        <h1 class="display-4 mb-4">
-            <i class="bi bi-graph-up-arrow me-3"></i>
-            X Thread Analyzer
-        </h1>
-        <p class="lead">
-            Analyze X threads for sentiment, detect bots, and get engaging insights
-        </p>
-    </div>
-</div>
+<section class="hero wrap">
+    <p class="eyebrow">On-call X bot · @AskXRatio</p>
+    <h1>The ratio, minus the bots.</h1>
+    <p class="lede">Paste any X post URL. AskXRatio pulls the conversation, filters likely automated noise, and scores Agree / Disagree / Neutral against the original claim — then renders a True Ratio card.</p>
 
-<!-- Main Content -->
-<div class="container">
-    <div class="row justify-content-center">
-        <!-- Analysis Form -->
-        <div class="col-md-8 mb-5">
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <h3 class="card-title text-center mb-4">
-                        <i class="bi bi-search me-2"></i>
-                        Analyze a Thread
-                    </h3>
-                    <form action="/analyze" method="POST" class="needs-validation" novalidate>
-                        <div class="form-floating mb-4">
-                            <input type="text" 
-                                   class="form-control" 
-                                   id="tweet_id" 
-                                   name="tweet_id" 
-                                   placeholder="Enter Tweet ID"
-                                   required
-                                   pattern="\d+"
-                            >
-                            <label for="tweet_id">Tweet ID</label>
-                            <div class="invalid-feedback">
-                                Please enter a valid Tweet ID (numbers only)
-                            </div>
-                            <div class="form-text mt-2">
-                                <i class="bi bi-info-circle me-1"></i>
-                                The Tweet ID is the number at the end of a tweet's URL
-                            </div>
-                        </div>
-                        <div class="d-grid">
-                            <button type="submit" class="btn btn-primary btn-lg">
-                                <i class="bi bi-lightning-charge me-2"></i>
-                                Analyze Thread
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
+    <div class="hero-grid">
+        <form class="panel analyze-form" action="/analyze" method="POST">
+            <label for="post">X post URL or ID</label>
+            <input id="post" name="post" type="text" placeholder="https://x.com/user/status/123… or 1234567890" required>
+            <button class="btn primary" type="submit">Get the True Ratio</button>
+            {% if not x_ready %}
+            <p class="hint">Live X scans need <code>X_BEARER_TOKEN</code>. Demo Analysis works right now.</p>
+            {% else %}
+            <p class="hint">Repeat scans of the same post reuse the cache so viral threads do not re-burn API spend.</p>
+            {% endif %}
+        </form>
+        <form class="panel demo-panel" action="/demo" method="POST">
+            <p class="eyebrow">No keys required</p>
+            <h2>Demo Analysis</h2>
+            <p>Run a realistic sample thread labeled as demo data. You’ll see the full True Ratio UI and the 1200×675 PNG card immediately.</p>
+            <button class="btn ghost" type="submit">Run Demo Analysis</button>
+        </form>
     </div>
+</section>
 
-    <!-- Features -->
-    <div class="row mb-5">
-        <div class="col-md-4">
-            <div class="text-center">
-                <i class="bi bi-emoji-smile feature-icon"></i>
-                <h4>Sentiment Analysis</h4>
-                <p>Advanced sentiment detection using VADER, specially tuned for social media content</p>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="text-center">
-                <i class="bi bi-shield-check feature-icon"></i>
-                <h4>Bot Detection</h4>
-                <p>Sophisticated bot detection using multiple factors including behavior patterns and metadata</p>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="text-center">
-                <i class="bi bi-graph-up feature-icon"></i>
-                <h4>Engagement Insights</h4>
-                <p>Get actionable insights and statistics to boost your engagement and reach</p>
-            </div>
-        </div>
+<section class="wrap features">
+    <article>
+        <h3>Conversation capture</h3>
+        <p>Replies come from X API v2 <code>conversation_id:</code> search, including quieter public replies in the thread.</p>
+    </article>
+    <article>
+        <h3>Raw vs True</h3>
+        <p>Raw Ratio is engagement-weighted. True Ratio keeps likely-human replies and ignores boosted likes.</p>
+    </article>
+    <article>
+        <h3>Stance, not vibes</h3>
+        <p>Grok classifies each reply against the original question or claim. VADER is the fallback if xAI is unavailable.</p>
+    </article>
+</section>
+
+{% if recent %}
+<section class="wrap recent">
+    <div class="section-head">
+        <h2>Recent True Ratios</h2>
+        <a href="/past_analyses">View history</a>
     </div>
-
-    <!-- Past Analyses Link -->
-    <div class="text-center mb-5">
-        <a href="/past_analyses" class="btn btn-outline-primary btn-lg">
-            <i class="bi bi-clock-history me-2"></i>
-            View Past Analyses
+    <div class="card-list">
+        {% for item in recent %}
+        <a class="mini-card" href="/analysis/{{ item.id }}">
+            <span class="muted">{% if item.is_demo %}Demo · {% endif %}{{ item.created_at.strftime('%Y-%m-%d %H:%M') if item.created_at else '' }}</span>
+            <strong>{{ item.original_text[:110] }}{% if item.original_text|length > 110 %}…{% endif %}</strong>
+            <span class="split">
+                <i class="agree" style="width: {{ item.true_agree }}%"></i>
+                <i class="disagree" style="width: {{ item.true_disagree }}%"></i>
+                <i class="neutral" style="width: {{ item.true_neutral }}%"></i>
+            </span>
         </a>
+        {% endfor %}
     </div>
-</div>
-{% endblock %} 
+</section>
+{% endif %}
+{% endblock %}

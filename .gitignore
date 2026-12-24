@@ -38,6 +38,9 @@ env/
 *.log
 .DS_Store
 .vercel
+logs_result.csv
+.pytest_cache
+
 
 # Testing
 .coverage

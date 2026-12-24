@@ -1,143 +1,90 @@
-# X Thread Analyzer (XRAT10)
+# AskXRatio — True Opinion Ratio
 
-An intelligent web application that analyzes X (formerly Twitter) threads for sentiment analysis, bot detection, and engagement metrics.
+`@AskXRatio` is an on-call X bot and web app. Tag it under a post, or paste any X post URL at [xrat10.aiya.sh](https://xrat10.aiya.sh). It pulls the conversation with X API v2 `conversation_id:` search, filters likely automated / low-quality replies, scores **Agree / Disagree / Neutral** against the original claim, and renders a 1200×675 True Ratio PNG card.
 
-## Features
+Live auto-reply stays off until `BOT_DRY_RUN=false`.
 
-- Real-time thread monitoring and analysis
-- Advanced sentiment analysis using VADER
-- Lightweight bot detection
-- Engagement-optimized responses
-- Web interface for manual analysis
-- Historical analysis storage
-- Automated engagement strategies
+## What it computes
 
-## Prerequisites
+- **Raw Ratio** — every captured reply, weighted by likes.
+- **True Ratio** — likely-human replies only, unweighted.
+- **% likely bots filtered** — heuristic, not a verdict.
+- Stance via xAI (`grok-3-mini` by default) with a VADER fallback.
 
-- Python 3.8+
-- X Developer Account with API access
-- SQLite3
-
-## Installation
-
-1. Clone the repository:
+## Local setup
 
 ```bash
-git clone https://github.com/yourusername/XRAT10.git
-cd XRAT10
-```
-
-2. Create and activate a virtual environment:
-
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-3. Install dependencies:
-
-```bash
+python3.12 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
-```
-
-4. Set up environment variables:
-
-```bash
 cp .env.example .env
-```
-
-Edit `.env` with your X API credentials and other configuration settings.
-
-### Environment Variables
-
-The following environment variables are required:
-
-- `X_API_KEY`: Your X API Key
-- `X_API_SECRET`: Your X API Secret
-- `X_ACCESS_TOKEN`: Your X Access Token
-- `X_ACCESS_TOKEN_SECRET`: Your X Access Token Secret
-- `X_BEARER_TOKEN`: Your X Bearer Token
-- `CLIENT_ID`: Your OAuth 2.0 Client ID
-- `CLIENT_SECRET`: Your OAuth 2.0 Client Secret
-- `SECRET_KEY`: A secure secret key for the application
-- `DEBUG`: Set to False in production
-- `DATABASE_URL`: Your database URL (default: SQLite)
-
-For development, copy `.env.example` to `.env` and fill in your values.
-For production deployment (e.g., Vercel), set these in your deployment platform's environment variables.
-
-## Project Structure
-
-```
-XRAT10/
-├── app/
-│   ├── api/
-│   │   └── endpoints/
-│   ├── core/
-│   │   ├── config.py
-│   │   └── security.py
-│   ├── db/
-│   │   └── models.py
-│   ├── services/
-│   │   ├── sentiment.py
-│   │   └── bot_detection.py
-│   ├── static/
-│   │   ├── css/
-│   │   └── js/
-│   └── templates/
-├── tests/
-├── .env.example
-├── .gitignore
-├── README.md
-└── requirements.txt
-```
-
-## Usage
-
-1. Start the application:
-
-```bash
 uvicorn app.main:app --reload
 ```
 
-2. Access the web interface at `http://localhost:8000`
+Open http://127.0.0.1:8000 and click **Demo Analysis**. Live X scans need `X_BEARER_TOKEN`.
 
-3. Enter a tweet ID to analyze or wait for mentions to trigger automatic analysis
+Always-on mention worker:
 
-## API Endpoints
+```bash
+python -m app.worker
+```
 
-- `GET /`: Home page
-- `POST /analyze`: Analyze a specific thread
-- `GET /past_analyses`: View historical analyses
-- `GET /api/v1/stats`: Get analysis statistics (API)
+The worker defaults to dry-run: it analyzes summoned mentions, stores the PNG card, and queues a draft instead of posting.
 
-## Deployment
+## Environment variables
 
-### Local Development
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Session signing key |
+| `ADMIN_TOKEN` | Unlocks draft approval |
+| `DATABASE_URL` | `sqlite:///./analyses.db` locally, Postgres in production |
+| `X_BEARER_TOKEN` | X API v2 reads |
+| `X_API_KEY` / `X_API_SECRET` | OAuth 1.0a app credentials |
+| `X_ACCESS_TOKEN` / `X_ACCESS_TOKEN_SECRET` | `@AskXRatio` user context for mentions, media, replies |
+| `BOT_USER_ID` | `1154798569012060160` |
+| `XAI_API_KEY` | xAI chat completions |
+| `XAI_MODEL` | Default `grok-3-mini` |
+| `MAX_REPLIES_PER_SCAN` | Default `100` |
+| `CACHE_TTL_SECONDS` | Per-post cache TTL |
+| `BOT_DRY_RUN` | Default `true` |
+| `DAILY_SCAN_CAP` | Worker daily scan cap |
+| `CORS_ORIGINS` | Comma-separated allowed origins |
 
-Follow the installation instructions above.
+See `.env.example` for the full list. Never commit real secrets.
 
-### Production (Vercel)
+## Tests
 
-1. Fork/clone this repository
-2. Import to Vercel
-3. Set up environment variables in Vercel project settings
-4. Deploy!
+```bash
+pytest -q
+```
 
-## Contributing
+## Deploy
 
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create a Pull Request
+### Railway (web + worker + Postgres)
+
+1. Create a Railway project from this repo.
+2. Add a Postgres plugin and set `DATABASE_URL` from it.
+3. Deploy the web service with the included `Dockerfile` / `railway.json`.
+4. Add a second service from the same repo with start command `python -m app.worker`.
+5. Set the env vars above on both services. Keep `BOT_DRY_RUN=true` until you are ready to post.
+
+### Vercel (web)
+
+1. Import the repo into the existing `xrat10` project.
+2. Set Python 3.12 (`.python-version`).
+3. Set `DATABASE_URL` to hosted Postgres. SQLite on Vercel is ephemeral (`/tmp`).
+4. Set `BASE_URL=https://xrat10.aiya.sh` and the X / xAI keys.
+5. The mention worker cannot run on Vercel serverless. Run `python -m app.worker` on Railway or another always-on host.
+
+## API
+
+- `POST /analyze` — form field `post` (URL or ID)
+- `POST /demo` — sample thread, labeled as demo
+- `GET /analysis/{id}` — results page
+- `GET /api/v1/analyses/{id}/card.png` — True Ratio card
+- `GET /api/v1/stats` — aggregate metrics
+- `GET /health` — runtime status
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgments
-
-- VADER Sentiment Analysis
-- FastAPI framework
-- X API
+MIT. See `LICENSE`.
