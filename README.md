@@ -40,7 +40,8 @@ The worker defaults to dry-run: it analyzes summoned mentions, stores the PNG ca
 | `DATABASE_URL` | `sqlite:///./analyses.db` locally, Postgres in production |
 | `X_BEARER_TOKEN` | X API v2 reads |
 | `X_API_KEY` / `X_API_SECRET` | OAuth 1.0a app credentials |
-| `X_ACCESS_TOKEN` / `X_ACCESS_TOKEN_SECRET` | `@AskXRatio` user context for mentions, media, replies |
+| `X_ACCESS_TOKEN` / `X_ACCESS_TOKEN_SECRET` | Optional fallback `@AskXRatio` user context. Prefer connecting the bot at `/auth/twitter` so tokens are stored in Postgres. |
+| `CALLBACK_URL` | Optional explicit OAuth callback. Production: `https://xrat10.aiya.sh/callback` |
 | `BOT_USER_ID` | `1154798569012060160` |
 | `XAI_API_KEY` | xAI chat completions |
 | `XAI_MODEL` | Default `grok-3-mini` |
@@ -67,6 +68,8 @@ pytest -q
 3. Deploy the web service with the included `Dockerfile` / `railway.json`.
 4. Add a second service from the same repo with start command `python -m app.worker`.
 5. Set the env vars above on both services. Keep `BOT_DRY_RUN=true` until you are ready to post.
+6. In the X Developer Console, set the app callback URL to `https://xrat10.aiya.sh/callback`.
+7. Open `https://xrat10.aiya.sh/auth/twitter` and authorize as `@AskXRatio`. The web app stores the bot OAuth 1.0a tokens in Postgres; the worker picks them up on the next poll with no restart.
 
 ### Vercel (web)
 

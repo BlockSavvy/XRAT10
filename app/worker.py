@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.models import BotState, MentionEvent, utcnow
 from app.db.session import get_session_factory, init_db
+from app.services.bot_credentials import bot_write_configured
 from app.services.pipeline import AnalysisPipeline, get_or_create_usage
 from app.services.x_api import XAPIClient, XAPIError
 
@@ -129,7 +130,7 @@ async def process_mention(db: Session, client: XAPIClient, mention: dict) -> Men
         analysis = await pipeline.analyze_tweet(event.parent_tweet_id, use_cache=True, count_usage=True)
         event.analysis_id = analysis.id
 
-        if settings.BOT_DRY_RUN or not settings.x_write_configured:
+        if settings.BOT_DRY_RUN or not bot_write_configured(settings, db=db):
             event.status = "draft"
             event.dry_run = True
             event.processed_at = utcnow()
@@ -163,13 +164,13 @@ async def poll_once(db: Optional[Session] = None, client: Optional[XAPIClient] =
     own_session = db is None
     if own_session:
         db = get_session_factory()()
-    client = client or XAPIClient(settings)
+    client = client or XAPIClient(settings, db=db)
     processed = 0
     try:
         if not settings.BOT_USER_ID:
             logger.warning("BOT_USER_ID is not set; skipping poll.")
             return 0
-        if not settings.x_write_configured:
+        if not bot_write_configured(settings, db=db):
             logger.warning("X user-context credentials missing; mention polling needs them.")
             return 0
         since_id = get_state(db, "mentions_since_id") or None

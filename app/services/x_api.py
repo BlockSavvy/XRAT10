@@ -4,8 +4,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 import httpx
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.services.bot_credentials import bot_write_configured, resolve_bot_oauth_tokens
 from app.services.oauth1 import OAuth1Auth
 
 logger = logging.getLogger(__name__)
@@ -23,24 +25,34 @@ class XAPIError(Exception):
 
 
 class XAPIClient:
-    def __init__(self, settings: Optional[Settings] = None, timeout: float = 20.0):
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        timeout: float = 20.0,
+        db: Optional[Session] = None,
+    ):
         self.settings = settings or get_settings()
         self.timeout = timeout
         self.read_count = 0
+        self.db = db
 
     def _bearer_headers(self) -> Dict[str, str]:
         if not self.settings.X_BEARER_TOKEN:
             raise XAPIError("X_BEARER_TOKEN is not configured.", status_code=503)
         return {"Authorization": f"Bearer {self.settings.X_BEARER_TOKEN}"}
 
+    def user_access_tokens(self) -> Tuple[str, str]:
+        return resolve_bot_oauth_tokens(self.settings, db=self.db)
+
     def _oauth(self) -> OAuth1Auth:
-        if not self.settings.x_write_configured:
+        token, secret = self.user_access_tokens()
+        if not (self.settings.X_API_KEY and self.settings.X_API_SECRET and token and secret):
             raise XAPIError("X user-context credentials are not configured.", status_code=503)
         return OAuth1Auth(
             self.settings.X_API_KEY,
             self.settings.X_API_SECRET,
-            self.settings.X_ACCESS_TOKEN,
-            self.settings.X_ACCESS_TOKEN_SECRET,
+            token,
+            secret,
         )
 
     def _get(self, path: str, params: Optional[Dict[str, Any]] = None, user_context: bool = False) -> Dict[str, Any]:
@@ -260,6 +272,16 @@ class XAPIClient:
         }
 
 
-def oauth1_login_handler(settings: Optional[Settings] = None) -> OAuth1Auth:
+def oauth1_login_handler(settings: Optional[Settings] = None, request=None) -> OAuth1Auth:
     settings = settings or get_settings()
-    return OAuth1Auth(settings.X_API_KEY, settings.X_API_SECRET, callback_uri=settings.callback_url)
+    from app.core.config import public_callback_url
+
+    return OAuth1Auth(
+        settings.X_API_KEY,
+        settings.X_API_SECRET,
+        callback_uri=public_callback_url(request, settings),
+    )
+
+
+def x_write_ready(settings: Optional[Settings] = None, db: Optional[Session] = None) -> bool:
+    return bot_write_configured(settings, db=db)

@@ -16,6 +16,12 @@ from app.core.config import get_settings
 from app.core.security import enforce_rate_limit, require_admin
 from app.db.models import Analysis, DailyUsage, MentionEvent
 from app.db.session import get_db, init_db
+from app.services.bot_credentials import (
+    bot_oauth_status,
+    bot_write_configured,
+    is_configured_bot_account,
+    upsert_bot_credential,
+)
 from app.services.oauth import OAuthError, fetch_access_token, fetch_request_token
 from app.services.pipeline import AnalysisPipeline, analysis_view_model, get_or_create_usage
 from app.services.urls import extract_tweet_id
@@ -83,16 +89,21 @@ async def styled_validation_exception(request: Request, exc: RequestValidationEr
 
 
 @app.get("/health")
-async def health():
+async def health(db: Session = Depends(get_db)):
     cfg = get_settings()
-    return {
+    connected, username = bot_oauth_status(db)
+    payload = {
         "ok": True,
         "app": cfg.APP_NAME,
         "handle": f"@{cfg.BOT_USERNAME}",
         "dry_run": cfg.BOT_DRY_RUN,
         "x_read_configured": cfg.x_read_configured,
         "xai_configured": cfg.xai_configured,
+        "bot_oauth_connected": connected,
     }
+    if connected and username:
+        payload["bot_oauth_username"] = username
+    return payload
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -115,7 +126,7 @@ async def logout(request: Request):
 @app.get("/auth/twitter")
 async def twitter_auth(request: Request):
     try:
-        token, secret, url = fetch_request_token()
+        token, secret, url = fetch_request_token(request)
         request.session["oauth_token"] = token
         request.session["oauth_token_secret"] = secret
         return RedirectResponse(url, status_code=303)
@@ -124,7 +135,12 @@ async def twitter_auth(request: Request):
 
 
 @app.get("/callback")
-async def callback(request: Request, oauth_token: Optional[str] = None, oauth_verifier: Optional[str] = None):
+async def callback(
+    request: Request,
+    oauth_token: Optional[str] = None,
+    oauth_verifier: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
     stored_token = request.session.get("oauth_token")
     stored_secret = request.session.get("oauth_token_secret")
     if not oauth_token or not oauth_verifier or stored_token != oauth_token or not stored_secret:
@@ -139,7 +155,23 @@ async def callback(request: Request, oauth_token: Optional[str] = None, oauth_ve
         }
         request.session.pop("oauth_token", None)
         request.session.pop("oauth_token_secret", None)
-        return render(request, "auth_success.html")
+        bot_credentials_saved = False
+        cfg = get_settings()
+        if is_configured_bot_account(tokens.get("user_id", ""), tokens.get("screen_name", ""), cfg):
+            upsert_bot_credential(
+                db,
+                user_id=tokens["user_id"] or cfg.BOT_USER_ID,
+                screen_name=tokens.get("screen_name") or cfg.BOT_USERNAME,
+                access_token=tokens["access_token"],
+                access_token_secret=tokens["access_token_secret"],
+            )
+            bot_credentials_saved = True
+        return render(
+            request,
+            "auth_success.html",
+            bot_credentials_saved=bot_credentials_saved,
+            bot_username=cfg.bot_username or cfg.BOT_USERNAME,
+        )
     except OAuthError as exc:
         return error_page(request, 400, str(exc))
 
@@ -174,14 +206,15 @@ async def dashboard(request: Request, db: Session = Depends(get_db)):
 
 
 @app.get("/settings", response_class=HTMLResponse)
-async def settings_page(request: Request):
+async def settings_page(request: Request, db: Session = Depends(get_db)):
     cfg = get_settings()
+    connected, username = bot_oauth_status(db)
     return render(
         request,
         "settings.html",
         config_status={
             "x_read": cfg.x_read_configured,
-            "x_write": cfg.x_write_configured,
+            "x_write": bot_write_configured(cfg, db=db),
             "xai": cfg.xai_configured,
             "dry_run": cfg.BOT_DRY_RUN,
             "max_replies": cfg.MAX_REPLIES_PER_SCAN,
@@ -189,6 +222,9 @@ async def settings_page(request: Request):
             "daily_scan_cap": cfg.DAILY_SCAN_CAP,
             "model": cfg.XAI_MODEL,
             "database": "postgres" if cfg.sqlalchemy_url().startswith("postgresql") else "sqlite",
+            "bot_oauth_connected": connected,
+            "bot_oauth_username": username,
+            "bot_username": cfg.bot_username or cfg.BOT_USERNAME,
         },
     )
 
@@ -295,12 +331,12 @@ async def approve_draft(
         raise HTTPException(status_code=404, detail="Draft not found")
     if cfg.BOT_DRY_RUN:
         raise HTTPException(status_code=409, detail="BOT_DRY_RUN is true. Disable dry-run before posting.")
-    if not cfg.x_write_configured:
+    if not bot_write_configured(cfg, db=db):
         raise HTTPException(status_code=503, detail="X write credentials are not configured.")
     analysis = db.query(Analysis).filter(Analysis.id == event.analysis_id).one_or_none()
     if not analysis:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    client = XAPIClient(cfg)
+    client = XAPIClient(cfg, db=db)
     media_id = client.upload_png(analysis.card_png) if analysis.card_png else None
     reply_id = client.post_reply(analysis.reply_draft, event.mention_tweet_id, media_id=media_id)
     event.reply_tweet_id = reply_id

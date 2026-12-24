@@ -1,9 +1,9 @@
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 from urllib.parse import parse_qs
 
 import httpx
 
-from app.core.config import get_settings
+from app.core.config import get_settings, public_callback_url
 from app.services.oauth1 import OAuth1Auth
 
 REQUEST_TOKEN_URL = "https://api.x.com/oauth/request_token"
@@ -15,14 +15,15 @@ class OAuthError(Exception):
     pass
 
 
-def fetch_request_token() -> Tuple[str, str, str]:
+def fetch_request_token(request=None, callback_url: Optional[str] = None) -> Tuple[str, str, str]:
     settings = get_settings()
     if not settings.oauth_login_configured:
         raise OAuthError("X OAuth is not configured.")
+    callback_uri = callback_url or public_callback_url(request, settings)
     auth = OAuth1Auth(
         settings.X_API_KEY,
         settings.X_API_SECRET,
-        callback_uri=settings.callback_url,
+        callback_uri=callback_uri,
     )
     response = httpx.post(REQUEST_TOKEN_URL, auth=auth, timeout=15.0)
     if response.status_code >= 400:

@@ -1,8 +1,22 @@
 from functools import lru_cache
 from typing import List, Optional
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver"}
+_SECRET_FIELDS = (
+    "XAI_API_KEY",
+    "X_BEARER_TOKEN",
+    "X_API_KEY",
+    "X_API_SECRET",
+    "X_ACCESS_TOKEN",
+    "X_ACCESS_TOKEN_SECRET",
+    "CALLBACK_URL",
+    "CLIENT_SECRET",
+    "SECRET_KEY",
+    "ADMIN_TOKEN",
+)
 
 
 class Settings(BaseSettings):
@@ -11,6 +25,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
+        populate_by_name=True,
     )
 
     APP_NAME: str = "AskXRatio"
@@ -33,7 +48,7 @@ class Settings(BaseSettings):
     CLIENT_SECRET: str = ""
 
     BASE_URL: str = "http://127.0.0.1:8000"
-    CALLBACK_URL: str = ""
+    CALLBACK_URL: str = Field(default="", validation_alias=AliasChoices("CALLBACK_URL", "X_CALLBACK_URL"))
 
     DATABASE_URL: str = "sqlite:///./analyses.db"
 
@@ -65,11 +80,38 @@ class Settings(BaseSettings):
             return value.strip().lower() in {"1", "true", "yes", "on"}
         return value
 
+    @field_validator(*_SECRET_FIELDS, mode="before")
+    @classmethod
+    def _strip_secrets(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @property
+    def x_callback_url(self) -> str:
+        return (self.CALLBACK_URL or "").strip()
+
     @property
     def callback_url(self) -> str:
-        if self.CALLBACK_URL:
-            return self.CALLBACK_URL
+        if self.x_callback_url:
+            return self.x_callback_url
         return f"{self.BASE_URL.rstrip('/')}/callback"
+
+    @property
+    def bot_user_id(self) -> str:
+        return (self.BOT_USER_ID or "").strip()
+
+    @property
+    def bot_username(self) -> str:
+        return (self.BOT_USERNAME or "").lstrip("@").strip()
+
+    @property
+    def x_access_token(self) -> str:
+        return self.X_ACCESS_TOKEN
+
+    @property
+    def x_access_token_secret(self) -> str:
+        return self.X_ACCESS_TOKEN_SECRET
 
     @property
     def cors_origin_list(self) -> List[str]:
@@ -116,3 +158,48 @@ def get_settings() -> Settings:
 
 def reset_settings_cache() -> None:
     get_settings.cache_clear()
+
+
+def _first_header_value(value: Optional[str]) -> str:
+    if not value:
+        return ""
+    return value.split(",")[0].strip()
+
+
+def _hostname(host: str) -> str:
+    host = (host or "").strip()
+    if host.startswith("["):
+        return host.split("]")[0].lstrip("[").lower()
+    return host.split(":")[0].lower()
+
+
+def public_callback_url(request=None, settings: Optional[Settings] = None) -> str:
+    """Return the OAuth callback URL X should redirect to.
+
+    An explicit CALLBACK_URL / X_CALLBACK_URL wins. Otherwise derive
+    `{scheme}://{host}/callback` from the incoming request, honoring
+    X-Forwarded-Proto / X-Forwarded-Host so Railway never sends X an
+    `http://` callback for the public site.
+    """
+    settings = settings or get_settings()
+    if settings.x_callback_url:
+        return settings.x_callback_url
+    if request is None:
+        return settings.callback_url
+
+    headers = getattr(request, "headers", {}) or {}
+    proto = _first_header_value(headers.get("x-forwarded-proto")) or getattr(
+        getattr(request, "url", None), "scheme", ""
+    ) or "https"
+    host = (
+        _first_header_value(headers.get("x-forwarded-host"))
+        or _first_header_value(headers.get("host"))
+        or getattr(getattr(request, "url", None), "netloc", "")
+    )
+    proto = proto.lower()
+    hostname = _hostname(host)
+    if hostname and hostname not in _LOCAL_HOSTS and proto != "https":
+        proto = "https"
+    if not host:
+        return settings.callback_url
+    return f"{proto}://{host}/callback"
