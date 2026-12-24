@@ -2,9 +2,9 @@ from typing import Dict, Tuple
 from urllib.parse import parse_qs
 
 import httpx
-from requests_oauthlib import OAuth1
 
 from app.core.config import get_settings
+from app.services.oauth1 import OAuth1Auth
 
 REQUEST_TOKEN_URL = "https://api.x.com/oauth/request_token"
 AUTHENTICATE_URL = "https://api.x.com/oauth/authenticate"
@@ -19,7 +19,7 @@ def fetch_request_token() -> Tuple[str, str, str]:
     settings = get_settings()
     if not settings.oauth_login_configured:
         raise OAuthError("X OAuth is not configured.")
-    auth = OAuth1(
+    auth = OAuth1Auth(
         settings.X_API_KEY,
         settings.X_API_SECRET,
         callback_uri=settings.callback_url,
@@ -37,7 +37,7 @@ def fetch_request_token() -> Tuple[str, str, str]:
 
 def fetch_access_token(oauth_token: str, oauth_token_secret: str, oauth_verifier: str) -> Dict[str, str]:
     settings = get_settings()
-    auth = OAuth1(
+    auth = OAuth1Auth(
         settings.X_API_KEY,
         settings.X_API_SECRET,
         oauth_token,

@@ -4,9 +4,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 import httpx
-from requests_oauthlib import OAuth1
 
 from app.core.config import Settings, get_settings
+from app.services.oauth1 import OAuth1Auth
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +33,10 @@ class XAPIClient:
             raise XAPIError("X_BEARER_TOKEN is not configured.", status_code=503)
         return {"Authorization": f"Bearer {self.settings.X_BEARER_TOKEN}"}
 
-    def _oauth(self) -> OAuth1:
+    def _oauth(self) -> OAuth1Auth:
         if not self.settings.x_write_configured:
             raise XAPIError("X user-context credentials are not configured.", status_code=503)
-        return OAuth1(
+        return OAuth1Auth(
             self.settings.X_API_KEY,
             self.settings.X_API_SECRET,
             self.settings.X_ACCESS_TOKEN,
@@ -260,6 +260,6 @@ class XAPIClient:
         }
 
 
-def oauth1_login_handler(settings: Optional[Settings] = None) -> OAuth1:
+def oauth1_login_handler(settings: Optional[Settings] = None) -> OAuth1Auth:
     settings = settings or get_settings()
-    return OAuth1(settings.X_API_KEY, settings.X_API_SECRET, callback_uri=settings.callback_url)
+    return OAuth1Auth(settings.X_API_KEY, settings.X_API_SECRET, callback_uri=settings.callback_url)
