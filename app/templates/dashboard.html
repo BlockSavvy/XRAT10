@@ -1,264 +1,85 @@
 {% extends "base.html" %}
-
-{% block title %}Dashboard - X Thread Analyzer{% endblock %}
-
+{% block title %}Dashboard — AskXRatio{% endblock %}
 {% block content %}
-<div class="container mt-4">
-    <!-- Welcome Section -->
-    <div class="row mb-4">
-        <div class="col">
-            <h2>
-                <i class="bi bi-speedometer2 me-2"></i>
-                Dashboard
-            </h2>
-            <p class="lead">Welcome back, @{{ current_user.username if current_user else 'Guest' }}!</p>
+<section class="wrap">
+    <div class="section-head">
+        <div>
+            <p class="eyebrow">Live metrics from the database</p>
+            <h1>Dashboard</h1>
         </div>
+        <span class="pill">{% if stats.dry_run %}Dry-run on{% else %}Live replies armed{% endif %}</span>
     </div>
 
-    <!-- Stats Cards -->
-    <div class="row mb-4">
-        <div class="col-md-3">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <i class="bi bi-graph-up display-4 text-primary mb-3"></i>
-                    <h5>Total Analyses</h5>
-                    <h2 class="mb-0">{{ stats.total_analyses }}</h2>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <i class="bi bi-people display-4 text-success mb-3"></i>
-                    <h5>Follower Growth</h5>
-                    <h2 class="mb-0">+{{ stats.follower_growth }}</h2>
-                    <small class="text-muted">Last 30 days</small>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <i class="bi bi-chat-dots display-4 text-info mb-3"></i>
-                    <h5>Engagement Rate</h5>
-                    <h2 class="mb-0">{{ stats.engagement_rate }}%</h2>
-                    <small class="text-muted">Avg. per analysis</small>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card h-100">
-                <div class="card-body text-center">
-                    <i class="bi bi-robot display-4 text-warning mb-3"></i>
-                    <h5>Bot Detection</h5>
-                    <h2 class="mb-0">{{ stats.avg_bot_percentage }}%</h2>
-                    <small class="text-muted">Avg. detected</small>
-                </div>
-            </div>
-        </div>
+    <div class="stat-grid">
+        <article class="stat"><span>Total analyses</span><strong>{{ stats.total_analyses }}</strong></article>
+        <article class="stat"><span>Avg True Agree</span><strong>{{ stats.avg_true_agree }}%</strong></article>
+        <article class="stat"><span>Avg bots filtered</span><strong>{{ stats.avg_bot_percentage }}%</strong></article>
+        <article class="stat"><span>Drafts waiting</span><strong>{{ stats.drafts_waiting }}</strong></article>
+        <article class="stat"><span>Scans today</span><strong>{{ stats.scans_today }}</strong></article>
+        <article class="stat"><span>Cache hits today</span><strong>{{ stats.cache_hits_today }}</strong></article>
     </div>
 
-    <!-- Charts Row -->
-    <div class="row mb-4">
-        <div class="col-md-6">
-            <div class="card h-100">
-                <div class="card-header">
-                    <h5 class="mb-0">Sentiment Trends</h5>
-                </div>
-                <div class="card-body">
-                    <canvas id="sentimentTrend"></canvas>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="card h-100">
-                <div class="card-header">
-                    <h5 class="mb-0">Engagement Analytics</h5>
-                </div>
-                <div class="card-body">
-                    <canvas id="engagementChart"></canvas>
-                </div>
-            </div>
-        </div>
+    <div class="panel">
+        <h2>Mention draft queue</h2>
+        <p class="muted">When someone tags @AskXRatio, the worker analyzes the parent post, saves the PNG card, and holds the reply until dry-run is turned off or an admin approves.</p>
+        {% if mentions %}
+        <table>
+            <thead>
+                <tr><th>When</th><th>From</th><th>Status</th><th>Parent</th><th>Analysis</th></tr>
+            </thead>
+            <tbody>
+                {% for event in mentions %}
+                <tr>
+                    <td>{{ event.created_at.strftime('%Y-%m-%d %H:%M') if event.created_at else '' }}</td>
+                    <td>@{{ event.mention_author or event.mention_author_id }}</td>
+                    <td><span class="tag">{{ event.status }}</span></td>
+                    <td>{{ event.parent_tweet_id }}</td>
+                    <td>{% if event.analysis_id %}<a href="/analysis/{{ event.analysis_id }}">Open</a>{% else %}—{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="muted">No mention events yet. Start the worker with <code>python -m app.worker</code>.</p>
+        {% endif %}
     </div>
 
-    <!-- Recent Analyses and Insights -->
-    <div class="row">
-        <div class="col-md-8">
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="mb-0">Recent Analyses</h5>
+    <div class="panel">
+        <h2>Admin approval</h2>
+        <form action="/admin/unlock" method="POST" class="inline-form">
+            <input type="password" name="admin_token" placeholder="ADMIN_TOKEN" required>
+            <button class="btn ghost" type="submit">Unlock drafts</button>
+        </form>
+        {% if drafts %}
+            {% for event in drafts %}
+            <div class="draft-row">
+                <div>
+                    <strong>@{{ event.mention_author }}</strong>
+                    <span class="muted">mention {{ event.mention_tweet_id }}</span>
                 </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Thread</th>
-                                    <th>Sentiment</th>
-                                    <th>Engagement</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for analysis in recent_analyses %}
-                                <tr>
-                                    <td>{{ analysis.date }}</td>
-                                    <td class="text-truncate" style="max-width: 200px;">
-                                        {{ analysis.original_text }}
-                                    </td>
-                                    <td>
-                                        <div class="sentiment-bar">
-                                            <div class="sentiment-segment sentiment-positive" data-width="{{ analysis.with_pct }}"></div>
-                                            <div class="sentiment-segment sentiment-negative" data-width="{{ analysis.against_pct }}"></div>
-                                            <div class="sentiment-segment sentiment-neutral" data-width="{{ analysis.neutral_pct }}"></div>
-                                        </div>
-                                    </td>
-                                    <td>{{ analysis.engagement_rate }}%</td>
-                                    <td>
-                                        <a href="/analysis/{{ analysis.id }}" class="btn btn-sm btn-outline-primary">
-                                            <i class="bi bi-eye"></i>
-                                        </a>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
+                <div class="actions">
+                    <form action="/admin/drafts/{{ event.id }}/approve" method="POST"><button class="btn primary" type="submit">Approve & post</button></form>
+                    <form action="/admin/drafts/{{ event.id }}/reject" method="POST"><button class="btn ghost" type="submit">Reject</button></form>
                 </div>
             </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="mb-0">Grok AI Insights</h5>
-                </div>
-                <div class="card-body">
-                    <div class="insights-list">
-                        {% for insight in grok_insights %}
-                        <div class="insight-item mb-3">
-                            <div class="d-flex align-items-center mb-2">
-                                <i class="bi bi-lightbulb text-warning me-2"></i>
-                                <strong>{{ insight.title }}</strong>
-                            </div>
-                            <p class="mb-0 text-muted">{{ insight.description }}</p>
-                        </div>
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
-        </div>
+            {% endfor %}
+        {% endif %}
     </div>
-</div>
+
+    <div class="panel">
+        <h2>Recent analyses</h2>
+        {% if recent_analyses %}
+        <div class="card-list">
+            {% for item in recent_analyses %}
+            <a class="mini-card" href="/analysis/{{ item.id }}">
+                <span class="muted">{{ item.created_at.strftime('%Y-%m-%d %H:%M') if item.created_at else '' }}</span>
+                <strong>{{ item.original_text[:120] }}</strong>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted">Nothing stored yet.</p>
+        {% endif %}
+    </div>
+</section>
 {% endblock %}
-
-{% block extra_js %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    // Initialize sentiment bars
-    document.querySelectorAll('.sentiment-segment').forEach(function(segment) {
-        const width = segment.getAttribute('data-width');
-        segment.style.width = width + '%';
-    });
-
-    // Get chart data from server-rendered JSON
-    const sentimentDates = JSON.parse('{{ sentiment_dates | tojson | safe }}');
-    const sentimentPositive = JSON.parse('{{ sentiment_positive | tojson | safe }}');
-    const sentimentNegative = JSON.parse('{{ sentiment_negative | tojson | safe }}');
-    const engagementDates = JSON.parse('{{ engagement_dates | tojson | safe }}');
-    const engagementRates = JSON.parse('{{ engagement_rates | tojson | safe }}');
-
-    // Initialize Sentiment Trends Chart
-    const sentimentCtx = document.getElementById('sentimentTrend');
-    if (sentimentCtx) {
-        new Chart(sentimentCtx.getContext('2d'), {
-            type: 'line',
-            data: {
-                labels: sentimentDates,
-                datasets: [
-                    {
-                        label: 'Positive',
-                        data: sentimentPositive,
-                        borderColor: '#28a745',
-                        fill: false,
-                        tension: 0.4
-                    },
-                    {
-                        label: 'Negative',
-                        data: sentimentNegative,
-                        borderColor: '#dc3545',
-                        fill: false,
-                        tension: 0.4
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                plugins: {
-                    legend: {
-                        position: 'bottom'
-                    }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        max: 100,
-                        title: {
-                            display: true,
-                            text: 'Percentage'
-                        }
-                    },
-                    x: {
-                        title: {
-                            display: true,
-                            text: 'Date'
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    // Initialize Engagement Chart
-    const engagementCtx = document.getElementById('engagementChart');
-    if (engagementCtx) {
-        new Chart(engagementCtx.getContext('2d'), {
-            type: 'bar',
-            data: {
-                labels: engagementDates,
-                datasets: [{
-                    label: 'Engagement Rate',
-                    data: engagementRates,
-                    backgroundColor: '#1DA1F2',
-                    borderRadius: 4
-                }]
-            },
-            options: {
-                responsive: true,
-                plugins: {
-                    legend: {
-                        position: 'bottom'
-                    }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        title: {
-                            display: true,
-                            text: 'Engagement Rate (%)'
-                        }
-                    },
-                    x: {
-                        title: {
-                            display: true,
-                            text: 'Date'
-                        }
-                    }
-                }
-            }
-        });
-    }
-});
-</script>
-{% endblock %} 
