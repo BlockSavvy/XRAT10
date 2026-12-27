@@ -12,6 +12,11 @@ async def test_demo_pipeline_stores_card_and_handles_replies(db_session):
     assert analysis.card_png
     assert analysis.stance_source == "demo-labeled"
     assert analysis.true_agree + analysis.true_disagree + analysis.true_neutral == pytest.approx(100, abs=0.2)
+    assert analysis.reply_draft.startswith("True Ratio:")
+    assert "Verdict:" in analysis.reply_draft
+    assert "http" not in analysis.reply_draft
+    assert "xrat10" not in analysis.reply_draft
+    assert len(analysis.reply_draft) <= 240
 
 
 @pytest.mark.asyncio

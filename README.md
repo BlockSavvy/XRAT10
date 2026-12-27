@@ -6,8 +6,9 @@ Live auto-reply stays off until `BOT_DRY_RUN=false`.
 
 ## What it computes
 
-- **Raw Ratio** — every captured reply, weighted by likes.
+- **Raw Ratio** — every captured reply, weighted by likes. Shown on the card as **UNFILTERED**.
 - **True Ratio** — likely-human replies only, unweighted.
+- **Verdict** — `RATIO'D`, `BACKED`, `SPLIT`, `MIXED`, or `MOSTLY NEUTRAL` from the human spread. Live replies lead with the True Ratio numbers and this verdict, with no URL in the tweet text.
 - **% likely bots filtered** — heuristic, not a verdict.
 - Stance via xAI (`grok-3-mini` by default) with a VADER fallback.
 
@@ -45,7 +46,8 @@ The worker defaults to dry-run: it analyzes summoned mentions, stores the PNG ca
 | `BOT_USER_ID` | `1154798569012060160` |
 | `XAI_API_KEY` | xAI chat completions |
 | `XAI_MODEL` | Default `grok-3-mini` |
-| `MAX_REPLIES_PER_SCAN` | Default `100` |
+| `MAX_REPLIES_PER_SCAN` | Default `300` |
+| `MAX_REPLY_PAGES` | `search/recent` pages per scan. Default `3` (~300 replies). Stops early on missing `next_token` or a later-page error. |
 | `CACHE_TTL_SECONDS` | Per-post cache TTL |
 | `BOT_DRY_RUN` | Default `true` |
 | `DAILY_SCAN_CAP` | Worker daily scan cap |

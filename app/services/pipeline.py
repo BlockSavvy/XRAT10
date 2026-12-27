@@ -10,7 +10,13 @@ from app.db.models import Analysis, DailyUsage, utcnow
 from app.services.bot_detection import BotDetector
 from app.services.card import render_true_ratio_card
 from app.services.demo import DEMO_TWEET_ID, demo_thread
-from app.services.ratio import compute_raw_ratio, compute_true_ratio, ratio_shift
+from app.services.ratio import (
+    classify_verdict,
+    compose_verdict_reply,
+    compute_raw_ratio,
+    compute_true_ratio,
+    ratio_shift,
+)
 from app.services.sentiment import SentimentAnalyzer
 from app.services.stance import StanceAnalyzer
 from app.services.x_api import XAPIClient, XAPIError
@@ -154,10 +160,6 @@ class AnalysisPipeline:
                 f"Demo True Ratio: {true_preview['agree']:.0f}% agree, {true_preview['disagree']:.0f}% disagree, "
                 f"{true_preview['neutral']:.0f}% neutral among likely-human replies. Sample thread, labeled as demo."
             )
-            stance["reply_draft"] = (
-                f"Demo True Ratio: {true_preview['agree']:.0f}% agree / {true_preview['disagree']:.0f}% disagree / "
-                f"{true_preview['neutral']:.0f}% neutral among likely-human replies."
-            )
 
         raw = compute_raw_ratio(classified)
         true = compute_true_ratio(classified)
@@ -165,6 +167,14 @@ class AnalysisPipeline:
         total = len(classified)
         human_count = total - bot_count
         bot_pct = (bot_count / total * 100) if total else 0.0
+        verdict = classify_verdict(true, human_count)
+        reply_draft = compose_verdict_reply(
+            true,
+            human_count,
+            stance.get("summary") or stance.get("reply_draft") or "",
+            verdict,
+        )
+        stance["reply_draft"] = reply_draft
 
         vader = self.sentiment.analyze_thread(scored_replies)
         top_quote = stance.get("top_quote") or {}
@@ -180,6 +190,7 @@ class AnalysisPipeline:
             "top_quote": top_quote.get("text") or "",
             "top_quote_author": top_quote.get("author") or "",
             "is_demo": is_demo,
+            "verdict": verdict,
             "classified": classified,
             "themes": stance.get("themes") or [],
             "vader": vader,
@@ -210,7 +221,7 @@ class AnalysisPipeline:
             engagement_retweets=int(original.get("retweets") or 0),
             stance_source=stance.get("source") or "vader",
             summary=stance.get("summary") or "",
-            reply_draft=stance.get("reply_draft") or "",
+            reply_draft=reply_draft,
             top_quote=top_quote.get("text") or "",
             top_quote_author=top_quote.get("author") or "",
             payload_json=json.dumps(payload, default=str),

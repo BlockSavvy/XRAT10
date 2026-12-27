@@ -15,7 +15,10 @@ async def test_vader_fallback_when_xai_unset():
     assert result["source"] == "vader"
     assert len(result["classified"]) == 2
     assert result["reply_draft"]
+    assert result["reply_draft"].startswith("True Ratio:")
+    assert "Verdict:" in result["reply_draft"]
     assert "http" not in result["reply_draft"]
+    assert len(result["reply_draft"]) <= 240
 
 
 @pytest.mark.asyncio
@@ -55,3 +58,7 @@ async def test_xai_success_uses_model_stances(monkeypatch):
     assert result["source"] == "xai"
     assert result["classified"][0]["stance"] == "agree"
     assert result["classified"][1]["stance"] == "disagree"
+    assert result["reply_draft"].startswith("True Ratio:")
+    assert "Verdict:" in result["reply_draft"]
+    assert "http" not in result["reply_draft"]
+    assert len(result["reply_draft"]) <= 240
