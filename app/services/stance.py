@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.core.config import get_settings
-from app.services.ratio import compute_true_ratio, leading_stance
+from app.services.ratio import classify_verdict, compose_verdict_reply, compute_true_ratio, leading_stance
 from app.services.sentiment import SentimentAnalyzer
 
 logger = logging.getLogger(__name__)
@@ -17,8 +17,8 @@ Return JSON only with this shape:
   "stances": [{"id": "reply id", "stance": "agree"|"disagree"|"neutral", "quote_worthy": true|false}],
   "themes": ["short theme", "..."],
   "top_quote": {"author": "handle", "text": "quote"},
-  "summary": "one or two sharp sentences, no engagement bait, no follow/like asks, no URLs",
-  "reply_draft": "a concise reply under 240 characters, no URLs, no hashtags, no engagement bait"
+  "summary": "one concise sentence on the dominant human pushback or consensus, no engagement bait, no follow/like asks, no URLs",
+  "reply_draft": "optional one-line consensus note; the bot will prepend True Ratio numbers and a verdict. No URLs, no hashtags, no engagement bait"
 }
 Rules:
 - Agree means the reply supports the original claim or answers the question affirmatively.
@@ -77,7 +77,12 @@ class StanceAnalyzer:
                 "text": (top or {}).get("text") or "",
             },
             "summary": summary,
-            "reply_draft": self._fallback_reply(true_split, leader, len(humans)),
+            "reply_draft": compose_verdict_reply(
+                true_split,
+                len(humans),
+                summary,
+                classify_verdict(true_split, len(humans)),
+            ),
         }
 
     async def _call_xai(self, original_text: str, replies: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -152,7 +157,15 @@ class StanceAnalyzer:
             )
         top = grok.get("top_quote") or fallback.get("top_quote") or {}
         summary = self._sanitize(grok.get("summary") or fallback["summary"])
-        draft = self._sanitize(grok.get("reply_draft") or fallback["reply_draft"])
+        humans = [item for item in classified if not item.get("is_bot")]
+        true_split = compute_true_ratio(classified)
+        note = self._sanitize(grok.get("reply_draft") or summary or fallback["reply_draft"])
+        draft = compose_verdict_reply(
+            true_split,
+            len(humans) if humans else len(classified),
+            note,
+            classify_verdict(true_split, len(humans) if humans else len(classified)),
+        )
         return {
             "source": "xai",
             "classified": classified,
@@ -162,11 +175,12 @@ class StanceAnalyzer:
                 "text": top.get("text") or "",
             },
             "summary": summary,
-            "reply_draft": draft[:240],
+            "reply_draft": draft,
         }
 
     def _sanitize(self, text: str) -> str:
         cleaned = re.sub(r"https?://\S+", "", text or "")
+        cleaned = re.sub(r"www\.\S+", "", cleaned)
         cleaned = re.sub(r"#\w+", "", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         bait = ["follow for", "like and", "retweet", "drop a comment"]
@@ -188,9 +202,7 @@ class StanceAnalyzer:
         )
 
     def _fallback_reply(self, split: Dict[str, float], leader: str, humans: int) -> str:
-        if humans == 0:
-            return "True Ratio: no scoreable public replies yet. Check back once the thread fills in."
-        return (
-            f"True Ratio: {split['agree']:.0f}% agree / {split['disagree']:.0f}% disagree / "
-            f"{split['neutral']:.0f}% neutral across {humans} likely-human replies. Leading: {leader}."
-        )
+        summary = ""
+        if humans:
+            summary = f"Likely-human replies lean {leader}."
+        return compose_verdict_reply(split, humans, summary, classify_verdict(split, humans))

@@ -97,12 +97,19 @@ class XAPIClient:
         tweets = {tweet["id"]: tweet for tweet in payload.get("includes", {}).get("tweets", [])}
         return self._normalize_tweet(data, users, tweets)
 
-    def get_conversation_replies(self, conversation_id: str, cap: Optional[int] = None) -> List[Dict[str, Any]]:
+    def get_conversation_replies(
+        self,
+        conversation_id: str,
+        cap: Optional[int] = None,
+        max_pages: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
         cap = cap or self.settings.MAX_REPLIES_PER_SCAN
+        page_cap = max(1, int(max_pages or self.settings.MAX_REPLY_PAGES or 3))
         replies: List[Dict[str, Any]] = []
         next_token = None
+        pages = 0
         query = f"conversation_id:{conversation_id} -is:retweet"
-        while len(replies) < cap:
+        while len(replies) < cap and pages < page_cap:
             page_size = min(100, max(10, cap - len(replies)))
             params = {
                 "query": query,
@@ -113,7 +120,19 @@ class XAPIClient:
             }
             if next_token:
                 params["next_token"] = next_token
-            payload = self._get("/tweets/search/recent", params=params)
+            try:
+                payload = self._get("/tweets/search/recent", params=params)
+            except XAPIError as exc:
+                if replies:
+                    logger.warning(
+                        "Stopping reply pagination after %s replies on conversation %s: %s",
+                        len(replies),
+                        conversation_id,
+                        exc,
+                    )
+                    break
+                raise
+            pages += 1
             users = {user["id"]: user for user in payload.get("includes", {}).get("users", [])}
             batch = payload.get("data") or []
             self.read_count += len(batch)

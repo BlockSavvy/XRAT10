@@ -61,7 +61,8 @@ class Settings(BaseSettings):
     XAI_BASE_URL: str = "https://api.x.ai/v1"
     XAI_TIMEOUT_SECONDS: float = 25.0
 
-    MAX_REPLIES_PER_SCAN: int = 100
+    MAX_REPLIES_PER_SCAN: int = 300
+    MAX_REPLY_PAGES: int = 3
     CACHE_TTL_SECONDS: int = 3600
     BOT_RISK_THRESHOLD: float = 0.6
 

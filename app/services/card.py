@@ -1,8 +1,10 @@
 from io import BytesIO
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
+
+from app.services.ratio import classify_verdict
 
 CARD_WIDTH = 1200
 CARD_HEIGHT = 675
@@ -19,6 +21,14 @@ NEUTRAL = (113, 118, 123)
 GOLD = (255, 196, 87)
 
 FONT_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts"
+
+VERDICT_STYLE = {
+    "RATIO'D": {"fill": (48, 16, 20), "outline": DISAGREE, "text": DISAGREE},
+    "BACKED": {"fill": (10, 36, 28), "outline": AGREE, "text": AGREE},
+    "SPLIT": {"fill": (42, 32, 12), "outline": GOLD, "text": GOLD},
+    "MIXED": {"fill": (42, 32, 12), "outline": GOLD, "text": GOLD},
+    "MOSTLY NEUTRAL": {"fill": (24, 28, 34), "outline": NEUTRAL, "text": (196, 202, 210)},
+}
 
 
 def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
@@ -57,6 +67,66 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_w
             last = last[:-1]
         lines[-1] = (last.rstrip() + "…") if last else "…"
     return "\n".join(lines[:max_lines])
+
+
+def _segment_widths(values: Sequence[float], bar_w: int) -> List[int]:
+    total = sum(max(float(value), 0.0) for value in values)
+    if total <= 0 or bar_w <= 0:
+        return [0 for _ in values]
+    widths = []
+    remaining = bar_w
+    positive = [index for index, value in enumerate(values) if float(value) > 0]
+    last_positive = positive[-1] if positive else -1
+    for index, value in enumerate(values):
+        if float(value) <= 0:
+            widths.append(0)
+            continue
+        if index == last_positive:
+            widths.append(max(remaining, 0))
+            remaining = 0
+        else:
+            width = int(round(bar_w * (float(value) / total)))
+            width = min(max(width, 0), remaining)
+            widths.append(width)
+            remaining -= width
+    return widths
+
+
+def draw_ratio_bar(
+    image: Image.Image,
+    box: Tuple[int, int, int, int],
+    agree: float,
+    disagree: float,
+    neutral: float,
+    radius: int = 16,
+    scale: int = 4,
+) -> None:
+    """Paint stacked ratio segments clipped to an anti-aliased rounded pill."""
+    x0, y0, x1, y1 = box
+    width, height = x1 - x0, y1 - y0
+    hi_w, hi_h = width * scale, height * scale
+    hi_radius = radius * scale
+    segments = Image.new("RGB", (hi_w, hi_h), (10, 14, 20))
+    draw = ImageDraw.Draw(segments)
+    colors = (AGREE, DISAGREE, NEUTRAL)
+    values = (agree, disagree, neutral)
+    x = 0
+    for segment_w, color in zip(_segment_widths(values, hi_w), colors):
+        if segment_w > 0:
+            draw.rectangle((x, 0, x + segment_w, hi_h), fill=color)
+            x += segment_w
+    mask = Image.new("L", (hi_w, hi_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, hi_w - 1, hi_h - 1), radius=hi_radius, fill=255)
+    pill = Image.new("RGBA", (hi_w, hi_h), (0, 0, 0, 0))
+    pill.paste(segments, (0, 0), mask)
+    ImageDraw.Draw(pill).rounded_rectangle(
+        (0, 0, hi_w - 1, hi_h - 1),
+        radius=hi_radius,
+        outline=LINE + (255,),
+        width=2 * scale,
+    )
+    crisp = pill.resize((width, height), Image.Resampling.LANCZOS)
+    image.paste(crisp, (x0, y0), crisp.split()[-1])
 
 
 def render_true_ratio_card(payload: Dict) -> bytes:
@@ -98,38 +168,39 @@ def render_true_ratio_card(payload: Dict) -> bytes:
 
     draw.text((56, 230), "TRUE RATIO", font=label_font, fill=MUTED)
     bar_x, bar_y, bar_w, bar_h = 56, 262, 1088, 46
-    draw.rounded_rectangle((bar_x, bar_y, bar_x + bar_w, bar_y + bar_h), radius=16, fill=(10, 14, 20))
-    total = max(agree + disagree + neutral, 0.0001)
-    x = bar_x
-    for value, color in ((agree, AGREE), (disagree, DISAGREE), (neutral, NEUTRAL)):
-        width = int(round(bar_w * (value / total))) if total else 0
-        if width > 0:
-            draw.rectangle((x, bar_y, min(x + width, bar_x + bar_w), bar_y + bar_h), fill=color)
-            x += width
-    draw.rounded_rectangle((bar_x, bar_y, bar_x + bar_w, bar_y + bar_h), radius=16, outline=LINE, width=2)
+    draw_ratio_bar(image, (bar_x, bar_y, bar_x + bar_w, bar_y + bar_h), agree, disagree, neutral)
 
     draw.text((56, 324), f"{agree:.0f}% Agree", font=pct_font, fill=AGREE)
     draw.text((430, 324), f"{disagree:.0f}% Disagree", font=pct_font, fill=DISAGREE)
     draw.text((860, 324), f"{neutral:.0f}% Neutral", font=pct_font, fill=NEUTRAL)
 
     raw = payload.get("raw") or {}
-    shift = payload.get("shift") or {}
     bots = float(payload.get("bot_percentage") or 0)
     replies = int(payload.get("total_replies") or 0)
     humans = int(payload.get("human_replies") or 0)
 
+    verdict = str(payload.get("verdict") or classify_verdict(
+        {"agree": agree, "disagree": disagree, "neutral": neutral},
+        humans,
+    ))
+    verdict_style = VERDICT_STYLE.get(verdict, VERDICT_STYLE["MIXED"])
     stats = [
-        ("RAW A/D/N", f"{float(raw.get('agree') or 0):.0f}% / {float(raw.get('disagree') or 0):.0f}% / {float(raw.get('neutral') or 0):.0f}%"),
-        ("TRUE SHIFT", f"{float(shift.get('agree') or 0):+.0f} agree"),
-        ("LIKELY BOTS FILTERED", f"{bots:.0f}%"),
-        ("REPLIES ANALYZED", f"{replies}  ·  {humans} human"),
+        ("UNFILTERED", f"{float(raw.get('agree') or 0):.0f}% / {float(raw.get('disagree') or 0):.0f}% / {float(raw.get('neutral') or 0):.0f}%", None),
+        ("VERDICT", verdict, verdict_style),
+        ("LIKELY BOTS FILTERED", f"{bots:.0f}%", None),
+        ("REPLIES ANALYZED", f"{replies}  ·  {humans} human", None),
     ]
     box_w = 258
-    for index, (label, value) in enumerate(stats):
+    verdict_font = _font("Inter-Bold.ttf", 26)
+    for index, (label, value, style) in enumerate(stats):
         left = 56 + index * (box_w + 16)
-        draw.rounded_rectangle((left, 384, left + box_w, 478), radius=16, fill=(12, 17, 26), outline=LINE, width=1)
+        fill = style["fill"] if style else (12, 17, 26)
+        outline = style["outline"] if style else LINE
+        value_fill = style["text"] if style else INK
+        value_font = verdict_font if style else label_font
+        draw.rounded_rectangle((left, 384, left + box_w, 478), radius=16, fill=fill, outline=outline, width=2 if style else 1)
         draw.text((left + 16, 398), label, font=small_font, fill=MUTED)
-        draw.text((left + 16, 428), value, font=label_font, fill=INK)
+        draw.text((left + 16, 426), value, font=value_font, fill=value_fill)
 
     quote = payload.get("top_quote") or "No standout human quote yet."
     quote_author = payload.get("top_quote_author") or ""
@@ -137,7 +208,7 @@ def render_true_ratio_card(payload: Dict) -> bytes:
     quote_text = f"@{quote_author}: {quote}" if quote_author else quote
     draw.multiline_text((56, 534), _wrap(draw, quote_text, body_font, 1080, 3), font=body_font, fill=INK, spacing=6)
 
-    draw.text((56, 628), "Likely-human replies only  ·  heuristic filter, not a verdict", font=small_font, fill=MUTED)
+    draw.text((56, 628), "Likely-human replies only  ·  heuristic bot filter", font=small_font, fill=MUTED)
     draw.text((860, 628), "xrat10.aiya.sh", font=small_font, fill=ACCENT)
 
     buffer = BytesIO()

@@ -1,4 +1,4 @@
-from app.services.ratio import compute_raw_ratio, compute_true_ratio, ratio_shift
+from app.services.ratio import classify_verdict, compute_raw_ratio, compute_true_ratio, ratio_shift
 from app.services.sentiment import SentimentAnalyzer
 
 
@@ -39,3 +39,7 @@ def test_true_ratio_ignores_bots_and_likes():
 def test_zero_classified_returns_zeros():
     assert compute_raw_ratio([]) == {"agree": 0.0, "disagree": 0.0, "neutral": 0.0}
     assert compute_true_ratio([]) == {"agree": 0.0, "disagree": 0.0, "neutral": 0.0}
+
+
+def test_classify_verdict_ratioed_when_disagree_leads():
+    assert classify_verdict({"agree": 5, "disagree": 80, "neutral": 15}, 20) == "RATIO'D"
