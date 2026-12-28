@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     MAX_REPLIES_PER_SCAN: int = 300
     MAX_REPLY_PAGES: int = 3
     CACHE_TTL_SECONDS: int = 3600
-    BOT_RISK_THRESHOLD: float = 0.6
+    BOT_RISK_THRESHOLD: float = 0.5
 
     BOT_DRY_RUN: bool = True
     MENTION_POLL_SECONDS: int = 60

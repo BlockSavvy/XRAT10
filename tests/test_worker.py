@@ -1,9 +1,11 @@
+from datetime import timedelta
+
 import pytest
 
 from app.core.config import get_settings
-from app.db.models import Analysis, BotState, MentionEvent
+from app.db.models import Analysis, BotState, MentionEvent, utcnow
 from app.services.demo import demo_thread
-from app.worker import get_state, poll_once, process_mention
+from app.worker import get_state, in_cooldown, poll_once, process_mention
 
 
 class FakeClient:
@@ -80,3 +82,65 @@ async def test_poll_once_persists_since_id(db_session, monkeypatch):
     assert processed == 1
     assert get_state(db_session, "mentions_since_id") == "9001"
     assert db_session.query(BotState).filter(BotState.key == "mentions_since_id").one()
+
+
+def _mention_event(*, tweet_id, author_id, conversation_id, status, age_seconds):
+    return MentionEvent(
+        mention_tweet_id=tweet_id,
+        mention_author_id=author_id,
+        mention_author="caller",
+        conversation_id=conversation_id,
+        status=status,
+        created_at=utcnow() - timedelta(seconds=age_seconds),
+    )
+
+
+def test_in_cooldown_ignores_previous_cooldown_skips(db_session):
+    db_session.add_all(
+        [
+            _mention_event(
+                tweet_id="100",
+                author_id="55",
+                conversation_id="thread-1",
+                status="draft",
+                age_seconds=2000,
+            ),
+            _mention_event(
+                tweet_id="101",
+                author_id="55",
+                conversation_id="thread-1",
+                status="cooldown",
+                age_seconds=15,
+            ),
+            _mention_event(
+                tweet_id="102",
+                author_id="55",
+                conversation_id="thread-1",
+                status="error",
+                age_seconds=10,
+            ),
+            _mention_event(
+                tweet_id="103",
+                author_id="77",
+                conversation_id="thread-1",
+                status="capped",
+                age_seconds=8,
+            ),
+        ]
+    )
+    db_session.commit()
+    assert in_cooldown(db_session, author_id="55", conversation_id="thread-1") is False
+
+
+def test_in_cooldown_still_counts_recent_accepted_mentions(db_session):
+    db_session.add(
+        _mention_event(
+            tweet_id="200",
+            author_id="55",
+            conversation_id="thread-2",
+            status="posted",
+            age_seconds=30,
+        )
+    )
+    db_session.commit()
+    assert in_cooldown(db_session, author_id="55", conversation_id="thread-2") is True

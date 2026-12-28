@@ -57,6 +57,11 @@ def _aware(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
+# Only mentions that were accepted or are currently being processed should
+# start a cooldown. Skipped/failed rows must not reset the timer.
+_COOLDOWN_STATUSES = ("posted", "draft", "queued")
+
+
 def in_cooldown(
     db: Session,
     *,
@@ -67,7 +72,10 @@ def in_cooldown(
     settings = get_settings()
     now = utcnow()
     if author_id:
-        query = db.query(MentionEvent).filter(MentionEvent.mention_author_id == author_id)
+        query = db.query(MentionEvent).filter(
+            MentionEvent.mention_author_id == author_id,
+            MentionEvent.status.in_(_COOLDOWN_STATUSES),
+        )
         if exclude_id is not None:
             query = query.filter(MentionEvent.id != exclude_id)
         recent_user = query.order_by(MentionEvent.created_at.desc()).first()
@@ -75,7 +83,10 @@ def in_cooldown(
         if created and created > now - timedelta(seconds=settings.USER_COOLDOWN_SECONDS):
             return True
     if conversation_id:
-        query = db.query(MentionEvent).filter(MentionEvent.conversation_id == conversation_id)
+        query = db.query(MentionEvent).filter(
+            MentionEvent.conversation_id == conversation_id,
+            MentionEvent.status.in_(_COOLDOWN_STATUSES),
+        )
         if exclude_id is not None:
             query = query.filter(MentionEvent.id != exclude_id)
         recent_thread = query.order_by(MentionEvent.created_at.desc()).first()
